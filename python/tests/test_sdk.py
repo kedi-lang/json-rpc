@@ -256,7 +256,7 @@ class CacheTests(unittest.TestCase):
         home = Path(tempfile.mkdtemp(prefix="kedi-home-"))
         (home / "pyproject.toml").write_text("")
         (home / "notes.txt").write_text("v1")
-        installed = home / "registry" / "hermes"
+        installed = home / "registry" / "fast_agent"
         installed.mkdir(parents=True)
         (installed / "bridge.py").write_text("# bridge\n")
         bridge = Minimal({"testModel": True})
