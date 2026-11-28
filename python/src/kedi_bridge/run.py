@@ -138,6 +138,11 @@ class Run:
         self._on_input: Callable[[list[str]], None] | None = None
         self._on_arrival = False
         self._snapshot: Callable[[], JsonObject] | None = None
+        # Runtime checks of the protocol's invariants: usage only for admitted requests, nothing
+        # after the run ended.
+        self._admitted = 0
+        self._reported = 0
+        self._finished = False
 
     @property
     def id(self) -> str:
@@ -279,6 +284,9 @@ class Run:
         answer = self._ask("budget/admit", {"runId": self.id, "dimension": dimension})
         if not answer.get("admitted"):
             raise StepDenied(str(answer.get("reason") or f"{dimension} denied"))
+        if dimension == "request":
+            with self._lock:
+                self._admitted += 1
 
     def media(self, ref: str) -> JsonObject:
         """The bytes of a conversation's media, by its ``ref``."""
@@ -286,10 +294,17 @@ class Run:
 
     def report_usage(self, usage: JsonObject) -> None:
         """Reports one model request's token counts; ``model_request`` does this."""
+        self._check_live("run/usage")
+        if self._capabilities.get("governed"):
+            with self._lock:
+                if self._reported >= self._admitted:
+                    raise BridgeUsageError("KB204", "run/usage reports a model request Kedi never admitted; admit each request first (model_request does)")
+                self._reported += 1
         self._peer.notify("run/usage", {"runId": self.id, **usage})
 
     def event(self, type: str, **fields: Json) -> None:
         """A ``run/event``, with the ``events`` capability."""
+        self._check_live("run/event")
         if self._capabilities.get("events"):
             self._peer.notify("run/event", {"runId": self.id, "type": type, **fields})
 
@@ -330,6 +345,7 @@ class Run:
 
     def finish(self) -> None:
         with self._lock:
+            self._finished = True
             left = self._queued + self._handed
             self._queued, self._handed = [], []
         for pending in left:
@@ -373,7 +389,12 @@ class Run:
         return {"runId": self.id, "callId": call.call_id, "tool": call.name, "origin": call.origin}
 
     def _ask(self, method: str, params: JsonObject) -> JsonObject:
+        self._check_live(method)
         return self._race(self._peer.request(method, params))
+
+    def _check_live(self, method: str) -> None:
+        if self._finished:
+            raise BridgeUsageError("KB205", f"{method} after run {self.id} ended; a run's steps belong inside its run()")
 
     def _spawn(self, function: Callable[..., Any], *args: Any) -> Future[Any]:
         """Runs a blocking call in a thread, so a stop can end the wait for it."""

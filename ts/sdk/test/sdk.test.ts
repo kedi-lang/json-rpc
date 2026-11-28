@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -10,6 +10,8 @@ import { fileURLToPath } from "node:url";
 import { checkHandshake } from "../src/handshake.ts";
 import { cachedPreflight, fingerprint, preflight } from "../src/preflight.ts";
 import { describe } from "../src/report.ts";
+import type { Peer } from "../src/peer.ts";
+import { BridgeUsageError, Run } from "../src/run.ts";
 import { bypassing, minimal } from "./bridges/minimal.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -28,6 +30,40 @@ suite("handshake", () => {
   test("a misspelled capability is reported", () => {
     const found = checkHandshake({ backend: { name: "x" }, kind: "agent-harness", capabilities: { liveinput: true } as never });
     assert.equal(found[0]?.code, "KB008");
+  });
+});
+
+/** Kedi's side of a run, answering each request at once. */
+function recordingPeer(): { peer: Peer; sent: string[] } {
+  const sent: string[] = [];
+  const answers: Record<string, unknown> = { "budget/admit": { admitted: true }, "tool/call": { ok: true, result: 1 } };
+  const peer = {
+    request: async (method: string) => (sent.push(method), answers[method] ?? {}),
+    notify: (method: string) => void sent.push(method),
+  } as unknown as Peer;
+  return { peer, sent };
+}
+
+const runParams = { runId: "r" } as never;
+
+suite("runtime checks", () => {
+  test("usage for a request Kedi never admitted is refused", async () => {
+    const run = new Run(recordingPeer().peer, runParams, { governed: true, usage: true }, false);
+    assert.throws(() => run.reportUsage({ inputTokens: 1 }), (error: unknown) => error instanceof BridgeUsageError && error.code === "KB204");
+    await run.admit("request");
+    run.reportUsage({ inputTokens: 1 });
+    assert.throws(() => run.reportUsage({ inputTokens: 1 }), /KB204/);
+  });
+
+  test("a step after the run ended is refused", async () => {
+    const { peer, sent } = recordingPeer();
+    const run = new Run(peer, runParams, { governed: true, events: true }, false);
+    run.finish();
+    await assert.rejects(run.callTool("c1", "lookup", {}), /KB205/);
+    await assert.rejects(run.admit("toolAttempt"), /KB205/);
+    assert.throws(() => run.reportUsage({}), /KB205/);
+    assert.throws(() => run.event("message.delta", { text: "x" }), /KB205/);
+    assert.deepEqual(sent, []);
   });
 });
 
@@ -174,6 +210,14 @@ suite("serve", () => {
     assert.equal(answer.error.data.diagnostics[0].code, "KB002");
     assert.match(stderr, /error\[KB002\]: liveInput is declared without subagents/);
     assert.equal(code, 1);
+  });
+
+  test("--check --diagnostics json reports the preflight as JSON on stdout", () => {
+    const checked = spawnSync(process.execPath, [join(HERE, "bridges", "refused.ts"), "--check", "--diagnostics", "json"], { encoding: "utf8" });
+    const report = JSON.parse(checked.stdout);
+    assert.equal(report.ok, false);
+    assert.equal(report.diagnostics[0].code, "KB002");
+    assert.equal(checked.status, 1);
   });
 
   test("whatever the harness prints goes to stderr; stdout carries only frames", async () => {

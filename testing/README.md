@@ -5,8 +5,12 @@ conformance fixtures in `fixtures/v1/`:
 
 ```sh
 python -m pip install "jsonschema>=4.23"
-python testing/fake_kedi.py --bridge "node my_bridge.mjs" fixtures/v1/*.json
+python testing/fake_kedi.py --bridge "node my_bridge.mjs"            # every fixture
+python testing/fake_kedi.py --bridge "node my_bridge.mjs" --json fixtures/v1/text.json
 ```
+
+Kedi ships a byte-identical copy of `fake_kedi.py`, with the fixtures, so a bridge author can
+run the same check with Kedi alone: `kedi adapter check --bridge "node my_bridge.mjs"`.
 
 The bridge runs in test mode: it must declare `testModel`, and every model request comes
 to the fake Kedi as `model/complete`, answered from the fixture's script. No model

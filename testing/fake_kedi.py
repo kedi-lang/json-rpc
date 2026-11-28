@@ -2,13 +2,16 @@
 
 Usage::
 
-    python testing/fake_kedi.py --bridge "node my_bridge.mjs" fixtures/*.json
+    python testing/fake_kedi.py --bridge "node my_bridge.mjs" [--json] [fixtures/v1/*.json]
 
 The bridge runs in test mode (``testModel``): every model request comes to the fake Kedi as
 ``model/complete``, answered from the fixture's ``model`` script, so no model endpoint is
 needed. Every frame, both directions, is checked against ``schema/v1/protocol.json``; then
 the fixture's ``expect`` is checked. A fixture whose ``capabilities`` the bridge lacks is
 skipped, and reported as skipped.
+
+Kedi ships a byte-identical copy beside its copies of the schema (``protocol.schema.json``)
+and the fixtures (``fixtures/``): ``kedi adapter check --bridge`` runs it.
 """
 
 from __future__ import annotations
@@ -28,8 +31,13 @@ from typing import Any
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
-ROOT = Path(__file__).parents[1]
-SCHEMA = json.loads((ROOT / "schema" / "v1" / "protocol.json").read_text())
+HERE = Path(__file__).parent
+# The schema and the fixtures: beside this file in Kedi's copy, in this repository's tree here.
+SCHEMA_FILE = HERE / "protocol.schema.json"
+if not SCHEMA_FILE.exists():
+    SCHEMA_FILE = HERE.parent / "schema" / "v1" / "protocol.json"
+FIXTURES = HERE / "fixtures" if (HERE / "fixtures").is_dir() else HERE.parent / "fixtures" / "v1"
+SCHEMA = json.loads(SCHEMA_FILE.read_text())
 REGISTRY = Registry().with_resource(SCHEMA["$id"], Resource.from_contents(SCHEMA))
 TIMEOUT = 20.0
 
@@ -181,14 +189,29 @@ def _exercise(bridge: Bridge, fixture: dict[str, Any], outcome: Outcome) -> None
             if message.get("id") == run_id:
                 _check_expect(fixture.get("expect", {}), message, seen, bridge.frames, outcome)
                 if fixture.get("expect", {}).get("compacted"):
-                    _check_compaction(fixture, capabilities, seen, summarized, requests_admitted, bridge.frames, outcome)
+                    _check_compaction(
+                        fixture,
+                        capabilities,
+                        seen,
+                        summarized,
+                        requests_admitted,
+                        bridge.frames,
+                        outcome,
+                    )
                 return
             continue
         if method == "model/complete" and message["params"].get("purpose") == "compaction":
             summarized.append(message["params"])
-            reply = dict(summaries.pop(0) if summaries else {"parts": [{"type": "text", "text": "A summary."}]})
+            reply = dict(
+                summaries.pop(0)
+                if summaries
+                else {"parts": [{"type": "text", "text": "A summary."}]}
+            )
             usage = reply.pop("usage", None)
-            result = {"message": {"role": "assistant", **reply}, **({"usage": usage} if usage else {})}
+            result = {
+                "message": {"role": "assistant", **reply},
+                **({"usage": usage} if usage else {}),
+            }
             bridge.send({"id": message["id"], "result": result})
         elif method == "model/complete":
             seen.append(message["params"])
@@ -200,7 +223,10 @@ def _exercise(bridge: Bridge, fixture: dict[str, Any], outcome: Outcome) -> None
                 continue
             reply = dict(script.pop(0) if script else {"parts": [{"type": "text", "text": "done"}]})
             usage = reply.pop("usage", None)
-            result = {"message": {"role": "assistant", **reply}, **({"usage": usage} if usage else {})}
+            result = {
+                "message": {"role": "assistant", **reply},
+                **({"usage": usage} if usage else {}),
+            }
             bridge.send({"id": message["id"], "result": result})
         elif method == "budget/admit":
             dimension = message["params"]["dimension"]
@@ -216,10 +242,14 @@ def _exercise(bridge: Bridge, fixture: dict[str, Any], outcome: Outcome) -> None
                 bridge.send({"id": message["id"], "result": {"admitted": True}})
         elif method == "tool/call":
             answer = tools.get(message["params"]["name"], {"error": "unknown tool"})
-            result = {"ok": True, "result": answer["result"]} if "result" in answer else {
-                "ok": False,
-                "error": answer["error"],
-            }
+            result = (
+                {"ok": True, "result": answer["result"]}
+                if "result" in answer
+                else {
+                    "ok": False,
+                    "error": answer["error"],
+                }
+            )
             bridge.send({"id": message["id"], "result": result})
         elif method == "history/process":
             keep = fixture.get("historyProcess", {}).get("keepLast")
@@ -284,16 +314,24 @@ def _check_compaction(
     """A compacted run: a summary request reached Kedi, admitted, and no event reported it."""
 
     if not summarized:
-        outcome.problems.append("no summary request (model/complete with purpose compaction) reached Kedi")
+        outcome.problems.append(
+            "no summary request (model/complete with purpose compaction) reached Kedi"
+        )
     if capabilities.get("governed") and admitted != len(seen) + len(summarized):
         outcome.problems.append(
             f"{admitted} requests admitted, for {len(seen)} turn and {len(summarized)} summary requests: each needs budget/admit"
         )
-    texts = [frame.get("params", {}).get("text") for side, frame in frames if side == "bridge" and frame.get("method") == "run/event"]
+    texts = [
+        frame.get("params", {}).get("text")
+        for side, frame in frames
+        if side == "bridge" and frame.get("method") == "run/event"
+    ]
     for summary in fixture.get("summaries", []):
         said = json.dumps(summary["parts"])
         if any(isinstance(text, str) and text and text in said for text in texts):
-            outcome.problems.append("a run/event reported the summary request's text: a summary is no turn of the run")
+            outcome.problems.append(
+                "a run/event reported the summary request's text: a summary is no turn of the run"
+            )
 
 
 def _check_expect(
@@ -304,9 +342,13 @@ def _check_expect(
     outcome: Outcome,
 ) -> None:
     if "result" in expect and not _contains(answer.get("result"), expect["result"]):
-        outcome.problems.append(f"run answered {answer.get('result') or answer.get('error')}, expected {expect['result']}")
+        outcome.problems.append(
+            f"run answered {answer.get('result') or answer.get('error')}, expected {expect['result']}"
+        )
     if "error" in expect and not _contains(answer.get("error"), expect["error"]):
-        outcome.problems.append(f"run answered {answer.get('result') or answer.get('error')}, expected error {expect['error']}")
+        outcome.problems.append(
+            f"run answered {answer.get('result') or answer.get('error')}, expected error {expect['error']}"
+        )
     if expect.get("failed") and "error" not in answer:
         outcome.problems.append(f"run answered {answer.get('result')}, expected it to fail")
     data = (answer.get("error") or {}).get("data")
@@ -317,8 +359,16 @@ def _check_expect(
         if key not in (answer.get("result") or {}):
             outcome.problems.append(f"the run's result has no {key!r}")
     for expected in expect.get("answers", []):
-        asked = {frame["id"] for side, frame in frames if side == "kedi" and frame.get("method") == expected["method"]}
-        replies = [frame for side, frame in frames if side == "bridge" and frame.get("id") in asked and "method" not in frame]
+        asked = {
+            frame["id"]
+            for side, frame in frames
+            if side == "kedi" and frame.get("method") == expected["method"]
+        }
+        replies = [
+            frame
+            for side, frame in frames
+            if side == "bridge" and frame.get("id") in asked and "method" not in frame
+        ]
         if not any(_contains(reply.get("result"), expected["result"]) for reply in replies):
             outcome.problems.append(f"no {expected['method']} answer held {expected['result']}")
     if "modelRequests" in expect and len(seen) != expect["modelRequests"]:
@@ -326,26 +376,42 @@ def _check_expect(
     for check in expect.get("modelSaw", []):
         request = seen[check["request"] - 1] if len(seen) >= check["request"] else None
         if not any(check["contains"] in text for text in _strings(request)):
-            outcome.problems.append(f"model request {check['request']} did not carry {check['contains']!r}")
+            outcome.problems.append(
+                f"model request {check['request']} did not carry {check['contains']!r}"
+            )
     for check in expect.get("modelMissed", []):
         request = seen[check["request"] - 1] if len(seen) >= check["request"] else None
         if any(check["contains"] in text for text in _strings(request)):
-            outcome.problems.append(f"model request {check['request']} carried {check['contains']!r}")
+            outcome.problems.append(
+                f"model request {check['request']} carried {check['contains']!r}"
+            )
     for check in expect.get("modelTools", []):
         request = seen[check["request"] - 1] if len(seen) >= check["request"] else {}
         names = [tool.get("name") for tool in request.get("tools") or []]
         if len(names) < check.get("atLeast", 0):
-            outcome.problems.append(f"model request {check['request']} offered {len(names)} tools, expected at least {check['atLeast']}")
+            outcome.problems.append(
+                f"model request {check['request']} offered {len(names)} tools, expected at least {check['atLeast']}"
+            )
         for name in check.get("excludes", []):
             if name in names:
-                outcome.problems.append(f"model request {check['request']} offered {name!r} as a tool of its own")
-    events = [frame.get("params", {}) for side, frame in frames if side == "bridge" and frame.get("method") == "run/event"]
+                outcome.problems.append(
+                    f"model request {check['request']} offered {name!r} as a tool of its own"
+                )
+    events = [
+        frame.get("params", {})
+        for side, frame in frames
+        if side == "bridge" and frame.get("method") == "run/event"
+    ]
     for wanted in expect.get("events", []):
         if not any(_contains(event, wanted) for event in events):
             outcome.problems.append(f"no run/event held {wanted}, the bridge sent {events}")
     order = expect.get("order")
     if order:
-        methods = [frame.get("method") for side, frame in frames if side == "bridge" and frame.get("method")]
+        methods = [
+            frame.get("method")
+            for side, frame in frames
+            if side == "bridge" and frame.get("method")
+        ]
         position = 0
         for method in methods:
             if position < len(order) and method == order[position]:
@@ -354,10 +420,14 @@ def _check_expect(
             outcome.problems.append(f"the bridge's requests {methods} do not follow {order}")
     for counted in expect.get("count", []):
         number = sum(
-            1 for side, frame in frames if side == "bridge" and frame.get("method") == counted["method"]
+            1
+            for side, frame in frames
+            if side == "bridge" and frame.get("method") == counted["method"]
         )
         if number != counted["times"]:
-            outcome.problems.append(f"{counted['method']} sent {number} times, expected {counted['times']}")
+            outcome.problems.append(
+                f"{counted['method']} sent {number} times, expected {counted['times']}"
+            )
 
 
 def _schema_problems(frames: list[tuple[str, dict[str, Any]]]) -> list[str]:
@@ -377,7 +447,10 @@ def _schema_problems(frames: list[tuple[str, dict[str, Any]]]) -> list[str]:
                 found.append(f"{side} sent {method}: it goes the other way")
             if "id" in frame:
                 asked[(side, frame["id"])] = method
-            found += [f"{method} params: {problem}" for problem in _validate(definition["params"], frame.get("params", {}))]
+            found += [
+                f"{method} params: {problem}"
+                for problem in _validate(definition["params"], frame.get("params", {}))
+            ]
             continue
         asker = "kedi" if side == "bridge" else "bridge"
         method = asked.pop((asker, frame.get("id")), None)
@@ -385,31 +458,75 @@ def _schema_problems(frames: list[tuple[str, dict[str, Any]]]) -> list[str]:
             continue
         result = methods[method].get("result")
         if result is not None:
-            found += [f"{method} result: {problem}" for problem in _validate(result, frame.get("result"))]
+            found += [
+                f"{method} result: {problem}" for problem in _validate(result, frame.get("result"))
+            ]
     return found
+
+
+Result = tuple[dict[str, Any], Outcome]
+
+
+def check(command: list[str], paths: list[Path] | None = None) -> list[Result]:
+    """Runs each fixture (all of them by default) against a fresh bridge process."""
+    results = []
+    for path in paths or sorted(FIXTURES.glob("*.json")):
+        fixture = json.loads(path.read_text())
+        results.append((fixture, run_fixture(command, fixture)))
+    return results
+
+
+def failed(results: list[Result]) -> bool:
+    return any(outcome.problems and not outcome.skipped for _, outcome in results)
+
+
+def render(results: list[Result]) -> str:
+    """The results as text: a line per fixture, with each failure's problems and its fix."""
+    lines = []
+    for fixture, outcome in results:
+        if outcome.skipped:
+            lines.append(f"skip  {outcome.name}: {outcome.skipped}")
+        elif outcome.problems:
+            lines.append(f"FAIL  {outcome.name} [{fixture['code']}]: {fixture['failure']}")
+            lines += [f"      {problem}" for problem in outcome.problems]
+            lines.append(f"      help: {fixture['help']}")
+        else:
+            lines.append(f"pass  {outcome.name}")
+    return "\n".join(lines)
+
+
+def as_json(results: list[Result]) -> dict[str, Any]:
+    """The results for machines (``--json``)."""
+    fixtures: list[dict[str, Any]] = []
+    for fixture, outcome in results:
+        if outcome.skipped:
+            fixtures.append({"name": outcome.name, "status": "skip", "reason": outcome.skipped})
+        elif outcome.problems:
+            fixtures.append(
+                {
+                    "name": outcome.name,
+                    "status": "fail",
+                    "code": fixture["code"],
+                    "failure": fixture["failure"],
+                    "problems": outcome.problems,
+                    "help": fixture["help"],
+                    "spec": fixture.get("spec"),
+                }
+            )
+        else:
+            fixtures.append({"name": outcome.name, "status": "pass"})
+    return {"ok": not failed(results), "fixtures": fixtures}
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run conformance fixtures against a bridge.")
     parser.add_argument("--bridge", required=True, help="the command that starts the bridge")
-    parser.add_argument("fixtures", nargs="+", type=Path)
+    parser.add_argument("--json", action="store_true", help="report as JSON")
+    parser.add_argument("fixtures", nargs="*", type=Path, help=f"default: all of {FIXTURES}")
     args = parser.parse_args()
-    command = shlex.split(args.bridge)
-    failed = 0
-    for path in args.fixtures:
-        outcome = run_fixture(command, json.loads(path.read_text()))
-        if outcome.skipped:
-            print(f"skip  {outcome.name}: {outcome.skipped}")
-        elif outcome.problems:
-            failed += 1
-            fixture = json.loads(path.read_text())
-            print(f"FAIL  {outcome.name} [{fixture['code']}]: {fixture['failure']}")
-            for problem in outcome.problems:
-                print(f"      {problem}")
-            print(f"      help: {fixture['help']}")
-        else:
-            print(f"pass  {outcome.name}")
-    return 1 if failed else 0
+    results = check(shlex.split(args.bridge), args.fixtures)
+    print(json.dumps(as_json(results), indent=2) if args.json else render(results))
+    return 1 if failed(results) else 0
 
 
 if __name__ == "__main__":

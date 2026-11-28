@@ -28,7 +28,7 @@ export interface TranscriptMessage {
   role: "user" | "assistant" | "tool";
   parts: TranscriptPart[];
   /** The bridge's own data for the message, sent back as given. */
-  providerData?: Json;
+  providerData?: JsonObject;
 }
 
 export interface Tool {
@@ -45,13 +45,21 @@ export type Output =
   | { media: "image"; schema?: JsonObject; toolName?: string }
   | { media: "audio"; voice: string | null };
 
+/** One model request's token counts, for `run/usage`; a count left out is unknown. */
 export interface Usage {
-  requests?: number | null;
   inputTokens?: number | null;
   outputTokens?: number | null;
   totalTokens?: number | null;
   cacheReadTokens?: number | null;
   cacheWriteTokens?: number | null;
+}
+
+/** A run's own usage in its answer, when the backend counts the whole run; unknown if left out. */
+export interface AnswerUsage {
+  requests?: number | null;
+  inputTokens?: number | null;
+  outputTokens?: number | null;
+  totalTokens?: number | null;
 }
 
 export interface McpServer {
@@ -72,7 +80,7 @@ export interface RunParams {
   settings?: JsonObject;
   effort?: EffortLevel | null;
   system: string | null;
-  instructionParts: { identity: string; source: string; content: string }[];
+  instructionParts: { identity: string; source: "profile" | "capability" | "skills" | "artifacts" | "runtime"; content: string }[];
   user: string;
   userContent: UserContentPart[] | null;
   output: Output;
@@ -109,7 +117,7 @@ export interface RunParams {
  * a model answer that could not be parsed, with the parse `error`: Kedi then corrects the model.
  */
 export type RunAnswer = ({ text: string } | { data: Json } | { content: ContentPart[] } | { invalid: string; error?: string }) & {
-  usage?: Usage;
+  usage?: AnswerUsage;
   /** State mode: what the next turn's `session.state` will be. */
   state?: Json;
   /** Transcript mode: the turn's new messages, the user turn included. */

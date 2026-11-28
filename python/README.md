@@ -64,7 +64,12 @@ if __name__ == "__main__":
 
 ```sh
 python my_bridge.py --check      # the preflight, as a report; exits 1 if it failed
+python my_bridge.py --check --diagnostics json   # the report as JSON, on stdout
 ```
+
+While it serves, `Run` checks the protocol's invariants as they happen, with the TypeScript
+SDK's codes: `KB204` for usage reported for a request Kedi never admitted (governed bridges),
+`KB205` for a step after its run ended.
 
 `KEDI_BRIDGE_PREFLIGHT=always|cached|off` overrides the mode.
 

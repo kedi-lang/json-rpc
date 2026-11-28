@@ -96,6 +96,11 @@ export class Run {
   #onInput: ((texts: string[]) => void) | undefined;
   #onArrival = false;
   #snapshot: (() => JsonObject) | undefined;
+  // Runtime checks of the protocol's invariants: usage only for admitted requests, nothing after
+  // the run ended.
+  #admitted = 0;
+  #reported = 0;
+  #finished = false;
 
   constructor(peer: Peer, params: RunParams, capabilities: Capabilities, testMode: boolean) {
     this.#peer = peer;
@@ -269,6 +274,7 @@ export class Run {
   async admit(dimension: "request" | "toolAttempt"): Promise<void> {
     const answer = await this.#ask("budget/admit", { runId: this.id, dimension });
     if (!answer.admitted) throw new StepDenied(String(answer.reason ?? `${dimension} denied`));
+    if (dimension === "request") this.#admitted++;
   }
 
   /** The bytes of a conversation's media, by its `ref`. */
@@ -278,11 +284,19 @@ export class Run {
 
   /** Reports one model request's token counts; `modelRequest` does this. */
   reportUsage(usage: Usage): void {
+    this.#checkLive("run/usage");
+    if (this.#capabilities.governed) {
+      if (this.#reported >= this.#admitted) {
+        throw new BridgeUsageError("KB204", "run/usage reports a model request Kedi never admitted; admit each request first (modelRequest does)");
+      }
+      this.#reported++;
+    }
     this.#peer.notify("run/usage", { runId: this.id, ...(usage as JsonObject) });
   }
 
   /** A `run/event`, with the `events` capability. */
   event(type: "message.delta" | "message.completed" | "tool.boundary", fields: JsonObject = {}): void {
+    this.#checkLive("run/event");
     if (this.#capabilities.events) this.#peer.notify("run/event", { runId: this.id, type, ...fields });
   }
 
@@ -315,6 +329,7 @@ export class Run {
   }
 
   finish(): void {
+    this.#finished = true;
     for (const input of [...this.#queued.splice(0), ...this.#handed.splice(0)]) input.answer(false);
     if (!this.signal.aborted) this.#controller.abort(new RunStopped("cancel"));
   }
@@ -347,7 +362,12 @@ export class Run {
   }
 
   #ask(method: string, params: JsonObject): Promise<JsonObject> {
+    this.#checkLive(method);
     return this.#race(this.#peer.request(method, params));
+  }
+
+  #checkLive(method: string): void {
+    if (this.#finished) throw new BridgeUsageError("KB205", `${method} after run ${this.id} ended; a run's steps belong inside its run()`);
   }
 
   /** Waits for `promise` unless the run stops first: then rejects with the reason. */

@@ -5,7 +5,7 @@ import type { Diagnostic } from "./diagnostics.ts";
 import { checkHandshake } from "./handshake.ts";
 import { ErrorCode, type Json, RpcError } from "./peer.ts";
 import { cachedPreflight, preflight, type PreflightReport } from "./preflight.ts";
-import { describe, failed } from "./report.ts";
+import { describe, failed, jsonDiagnostics, reportJson } from "./report.ts";
 import { protocolOutput } from "./stdout.ts";
 
 export type PreflightMode = "cached" | "always" | "off";
@@ -27,9 +27,12 @@ export interface ServeOptions {
  */
 export async function serve(bridge: Bridge, options: ServeOptions = {}): Promise<void> {
   const entry = options.entry ?? process.argv[1] ?? "";
+  // With --diagnostics json, reports are JSON: on stdout for --check, which serves no frames.
+  const asJson = jsonDiagnostics(process.argv.slice(2));
   if (process.argv.includes("--check")) {
     const report = await preflight(bridge);
-    process.stderr.write(`${describe(report)}\n`);
+    if (asJson) protocolOutput.write(`${reportJson(report)}\n`);
+    else process.stderr.write(`${describe(report)}\n`);
     process.exitCode = failed(report) ? 1 : 0;
     return;
   }
@@ -40,7 +43,7 @@ export async function serve(bridge: Bridge, options: ServeOptions = {}): Promise
       : mode === "always"
         ? await preflight(bridge)
         : await cachedPreflight(bridge, entry);
-  if (report.diagnostics.length) process.stderr.write(`${describe(report)}\n`);
+  if (report.diagnostics.length) process.stderr.write(`${asJson ? reportJson(report) : describe(report)}\n`);
   const errors = report.diagnostics.filter((diagnostic) => diagnostic.severity === "error");
   // A bridge that failed its preflight still answers initialize, with what is wrong, so Kedi
   // reports it rather than a closed connection.

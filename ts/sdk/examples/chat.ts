@@ -6,7 +6,7 @@
 // It keeps the conversation in Kedi's transcript schema and converts it to chat messages
 // only to send a request, so test mode, history and sessions need no other conversion.
 
-import { type Json, type JsonObject, type ModelCall, type ModelRequest, type Run, type RunAnswer, RpcError, serve, type TranscriptMessage, type TranscriptPart, type Usage } from "../src/index.ts";
+import { defineHandshake, type Json, type JsonObject, type ModelCall, type ModelRequest, type Run, type RunAnswer, RpcError, serve, type TranscriptMessage, type TranscriptPart, type Usage } from "../src/index.ts";
 
 const flag = (name: string) => {
   const index = process.argv.indexOf(name);
@@ -127,7 +127,7 @@ async function converse(run: Run): Promise<RunAnswer> {
 }
 
 await serve({
-  handshake: {
+  handshake: defineHandshake({
     backend: { name: "openai-chat-example", version: "0.1.0" },
     kind: "agent-framework",
     capabilities: {
@@ -145,6 +145,6 @@ await serve({
       transcript: true,
       testModel: true,
     },
-  },
+  }),
   run: converse,
 });

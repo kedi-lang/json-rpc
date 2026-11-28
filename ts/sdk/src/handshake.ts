@@ -43,6 +43,31 @@ export interface Handshake {
   codemode?: { language: "python" | "javascript" };
 }
 
+/** `needs` when the handshake declares capability `capability`. */
+type Needs<H, Capability extends keyof Capabilities, Need> = H extends { capabilities: { [K in Capability]: true } } ? Need : unknown;
+
+/**
+ * The handshake rules, as types: a handshake that breaks one does not compile. They are the
+ * dependency rules `checkHandshake` reports at start (KB001-KB004, KB007, KB011, KB012).
+ */
+export type ValidHandshake<H extends Handshake> = H &
+  Needs<H, "subagents", { capabilities: { governed: true } }> &
+  Needs<H, "liveInput", { capabilities: { subagents: true } }> &
+  Needs<H, "interrupt", { capabilities: { liveInput: true } }> &
+  Needs<H, "mediaInput", { mediaKinds: [MediaKind, ...MediaKind[]] }> &
+  (H extends { mcp: { transports: [McpTransport, ...McpTransport[]] } } ? { capabilities: { nativeTools: true } } : unknown) &
+  (H extends { compaction: object } ? { capabilities: { sessions: true } } : unknown) &
+  (H extends { codemode: object } ? { capabilities: { tools: true } } : unknown);
+
+/**
+ * A bridge's handshake, checked at compile time: `liveInput` without `subagents`, `mediaInput`
+ * without `mediaKinds`, `codemode` without `tools`, ... are type errors. `serve()` checks the
+ * same rules again at start, and the preflight checks the behaviour.
+ */
+export function defineHandshake<const H extends Handshake>(handshake: ValidHandshake<H>): H {
+  return handshake;
+}
+
 const KNOWN_CAPABILITIES = new Set<string>([
   "structuredOutput", "tools", "nativeStructuredOutput", "nativeToolCalling", "nativeTools",
   "events", "mediaInput", "sessions", "transcript", "governed", "subagents", "liveInput",

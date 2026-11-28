@@ -6,6 +6,7 @@
 // extension; Kedi's tools are pi custom tools that call back into Kedi.
 
 import type { Bridge, Compaction, Json, JsonObject, ModelCall, Run, RunAnswer, TokenCounts, TranscriptMessage, TranscriptPart } from "../sdk/src/index.ts";
+import { defineHandshake } from "../sdk/src/handshake.ts";
 import { RpcError } from "../sdk/src/peer.ts";
 import {
   createAgentSession,
@@ -164,7 +165,7 @@ function toKedi(message: Message): TranscriptMessage | undefined {
 /** A pi message in Kedi's transcript schema, carrying the pi message itself as providerData. */
 function toKediMessage(message: Message): TranscriptMessage | undefined {
   const kedi = toKedi(message);
-  return kedi && { ...kedi, providerData: message as unknown as Json };
+  return kedi && { ...kedi, providerData: message as unknown as JsonObject };
 }
 
 function sameParts(left: TranscriptMessage, right: TranscriptMessage | undefined): boolean {
@@ -699,7 +700,7 @@ export function piBridge(options: PiBridgeOptions): Bridge {
     // pi converts and resizes images with photon's WebAssembly module, which a bundle carries
     // beside bridge.mjs.
     files: ["photon_rs_bg.wasm"],
-    handshake: {
+    handshake: defineHandshake({
       backend: { name: "pi", version: "1.5.2" },
       kind: "agent-harness",
       mediaKinds: ["image"],
@@ -729,7 +730,7 @@ export function piBridge(options: PiBridgeOptions): Bridge {
         mediaInput: true,
         testModel: true,
       },
-    },
+    }),
     run: (run) => converse(run, options.cwd),
   };
 }

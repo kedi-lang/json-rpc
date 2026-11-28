@@ -14,6 +14,7 @@ from bridges import Bypassing, Minimal
 
 from kedi_bridge import (
     SDK_VERSION,
+    BridgeUsageError,
     ModelRequest,
     NativeToolCall,
     Run,
@@ -133,6 +134,46 @@ class PeerTests(unittest.TestCase):
             kedi.request("nope", {}).result(timeout=5)
         self.assertEqual(getattr(caught.exception, "code", None), -32601)
         wire.close()
+
+
+class RecordingPeer:
+    """Kedi's side of a run, answering each request at once."""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, dict]] = []
+
+    def request(self, method: str, params: dict):
+        from concurrent.futures import Future
+
+        self.sent.append((method, params))
+        future: Future = Future()
+        future.set_result({"budget/admit": {"admitted": True}, "tool/call": {"ok": True, "result": 1}}.get(method, {}))
+        return future
+
+    def notify(self, method: str, params: dict) -> None:
+        self.sent.append((method, params))
+
+
+class RuntimeCheckTests(unittest.TestCase):
+    """The protocol's invariants, checked as a bridge runs."""
+
+    def test_usage_for_a_request_kedi_never_admitted_is_refused(self) -> None:
+        run = Run(RecordingPeer(), {"runId": "r"}, {"governed": True, "usage": True}, False)
+        with self.assertRaisesRegex(BridgeUsageError, "KB204"):
+            run.report_usage({"inputTokens": 1})
+        run.admit("request")
+        run.report_usage({"inputTokens": 1})
+        with self.assertRaisesRegex(BridgeUsageError, "KB204"):
+            run.report_usage({"inputTokens": 1})
+
+    def test_a_step_after_the_run_ended_is_refused(self) -> None:
+        peer = RecordingPeer()
+        run = Run(peer, {"runId": "r"}, {"governed": True, "events": True}, False)
+        run.finish()
+        for step in (lambda: run.call_tool("c1", "lookup", {}), lambda: run.admit("toolAttempt"), lambda: run.report_usage({}), lambda: run.event("message.delta", text="x")):
+            with self.assertRaisesRegex(BridgeUsageError, "KB205"):
+                step()
+        self.assertEqual(peer.sent, [])
 
 
 class PreflightTests(unittest.TestCase):
@@ -282,6 +323,15 @@ class ServeTests(unittest.TestCase):
         self.assertEqual(answer["error"]["data"]["diagnostics"][0]["code"], "KB002")
         self.assertRegex(stderr, r"error\[KB002\]: liveInput is declared without subagents")
         self.assertEqual(code, 1)
+
+    def test_check_with_json_diagnostics_reports_the_preflight_as_json_on_stdout(self) -> None:
+        bridge = HERE / "refused_bridge.py"
+        env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(PYTHON / "src"), str(HERE)])}
+        checked = subprocess.run([sys.executable, str(bridge), "--check", "--diagnostics", "json"], capture_output=True, text=True, env=env)
+        report = json.loads(checked.stdout)
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["diagnostics"][0]["code"], "KB002")
+        self.assertEqual(checked.returncode, 1)
 
     def test_whatever_the_harness_prints_goes_to_stderr_and_stdout_carries_only_frames(self) -> None:
         run = {"id": 2, "method": "run", "params": {"runId": "r", **RUN}}

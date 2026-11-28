@@ -1,0 +1,39 @@
+name: sdk release
+
+# Publishes the TypeScript SDK, @kedi-lang/bridge, to npm at the version in ts/sdk/package.json.
+# Run it by hand; it needs the NPM_TOKEN secret, a token of the kedi-lang npm organization.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ts/sdk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+      - name: The version is new on npm
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          grep -qF "SDK_VERSION = \"$version\"" src/version.ts || {
+            echo "::error::src/version.ts does not say $version"; exit 1; }
+          if npm view "@kedi-lang/bridge@$version" version >/dev/null 2>&1; then
+            echo "::error::@kedi-lang/bridge $version is already published"; exit 1
+          fi
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: node scripts/generate-fixtures.ts --check
+      - run: node scripts/generate-types.ts --check
+      - run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

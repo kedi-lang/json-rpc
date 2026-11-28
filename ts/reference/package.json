@@ -1,0 +1,22 @@
+{
+  "name": "@kedi-lang/reference-bridge",
+  "version": "1.0.0",
+  "description": "Kedi's reference JSON-RPC bridge for OpenAI-compatible chat endpoints, written with the SDK",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "check": "tsc",
+    "preflight": "node openai_chat_bridge.ts --check",
+    "test": "node --test test/*.test.ts",
+    "build": "esbuild openai_chat_bridge.ts --bundle --platform=node --format=esm --target=node20 --legal-comments=none --outfile=dist/openai_chat_bridge.mjs \"--banner:js=// Kedi's reference bridge, bundled from kedi-lang/json-rpc ts/reference/openai_chat_bridge.ts (npm run build). Do not edit: change the source.\""
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
+  }
+}

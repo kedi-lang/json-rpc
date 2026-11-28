@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from collections.abc import Callable
@@ -55,17 +56,38 @@ def describe(report: PreflightReport) -> str:
     return f"{format_diagnostics(report.diagnostics)}\n\n{summary}" if report.diagnostics else summary
 
 
+def report_json(report: PreflightReport) -> str:
+    """The report for machines (``--diagnostics json``): one JSON object."""
+    return json.dumps({
+        "ok": not report.errors,
+        "passed": report.passed,
+        "skipped": [{"name": name, "reason": reason} for name, reason in report.skipped],
+        "diagnostics": [diagnostic.to_json() for diagnostic in report.diagnostics],
+        "cached": report.cached,
+    })
+
+
+def _json_diagnostics(argv: list[str]) -> bool:
+    """``--diagnostics json`` (or ``--diagnostics=json``): reports as JSON, not text."""
+    return "--diagnostics=json" in argv or any(a == "--diagnostics" and b == "json" for a, b in zip(argv, argv[1:]))
+
+
 def serve(bridge: Bridge, *, preflight_mode: PreflightMode = "cached", entry: str | None = None) -> int:
     """Serves ``bridge`` on stdio once it passes its preflight, and returns the exit code. With
     ``--check``, runs the preflight, prints the report and returns: 0 if it passed, 1 if not.
 
     ``cached`` (the default) runs the preflight once per fingerprint of the bridge, the SDK and
     the fixtures, and replays its result after; ``always`` runs it on every start; ``off`` runs only
-    the handshake's checks. ``KEDI_BRIDGE_PREFLIGHT`` overrides it."""
+    the handshake's checks. ``KEDI_BRIDGE_PREFLIGHT`` overrides it. With ``--diagnostics json``
+    reports are JSON: on stdout for ``--check``, which serves no frames, on stderr otherwise."""
     entry = entry or (sys.argv[0] if sys.argv else "")
+    as_json = _json_diagnostics(sys.argv[1:])
     if "--check" in sys.argv[1:]:
         report = preflight(bridge)
-        print(describe(report), file=sys.stderr)
+        if as_json:
+            print(report_json(report))
+        else:
+            print(describe(report), file=sys.stderr)
         return 1 if report.errors else 0
     write = claim_stdout()
     mode = os.environ.get("KEDI_BRIDGE_PREFLIGHT") or preflight_mode
@@ -76,7 +98,7 @@ def serve(bridge: Bridge, *, preflight_mode: PreflightMode = "cached", entry: st
     else:
         report = cached_preflight(bridge, entry)
     if report.diagnostics:
-        print(describe(report), file=sys.stderr)
+        print(report_json(report) if as_json else describe(report), file=sys.stderr)
     errors = report.errors
     # A bridge that failed its preflight still answers initialize, with what is wrong, so Kedi
     # reports it rather than a closed connection.

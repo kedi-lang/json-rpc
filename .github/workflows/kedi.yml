@@ -1,7 +1,8 @@
 name: kedi
 
-# Kedi stable's copy of the schema matches this one, and the fixtures pass against Kedi's
-# reference bridge.
+# Kedi stable's copies match their sources here: the schema, the fixtures and fake_kedi.py (which
+# `kedi adapter check --bridge` runs), and the reference bridge, bundled from ts/reference. The
+# fixtures pass against that bridge.
 on:
   push:
     branches: [main]
@@ -33,8 +34,15 @@ jobs:
         run: diff -u schema/v1/protocol.json kedi/src/kedi/agent_adapter/adapters/jsonrpc/protocol.schema.json
       - name: Kedi's handshake fixtures match their source
         run: diff -u fixtures/handshake/v1.json kedi/tests/fixtures/jsonrpc_handshakes.json
+      - name: Kedi's conformance fixtures and their runner match their sources
+        run: |
+          diff -ru fixtures/v1 kedi/src/kedi/agent_adapter/adapters/jsonrpc/fixtures
+          diff -u testing/fake_kedi.py kedi/src/kedi/agent_adapter/adapters/jsonrpc/fake_kedi.py
+      - name: Kedi's reference bridge is the bundle of ts/reference
+        run: |
+          (cd ts/sdk && npm ci) && (cd ts/reference && npm ci && npm run build)
+          diff -u ts/reference/dist/openai_chat_bridge.mjs kedi/src/kedi/agent_adapter/adapters/jsonrpc/openai_chat_bridge.mjs
       - name: The fixtures pass against the reference bridge
         run: >-
           python testing/fake_kedi.py
           --bridge "node kedi/src/kedi/agent_adapter/adapters/jsonrpc/openai_chat_bridge.mjs --base-url http://127.0.0.1:9/v1"
-          fixtures/v1/*.json

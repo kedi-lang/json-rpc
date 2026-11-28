@@ -23,7 +23,11 @@ jobs:
       - run: npm run check
       - name: The embedded fixtures match fixtures/v1
         run: node scripts/generate-fixtures.ts --check
+      - name: The generated protocol types match schema/v1/protocol.json
+        run: node scripts/generate-types.ts --check
       - run: npm test
+      - name: The npm package builds, with its license
+        run: npm pack --dry-run 2>&1 | tee /dev/stderr | grep -q "LICENSE"
       - name: The example passes its preflight
         run: node examples/chat.ts --check
       - name: The example passes the fixtures over stdio, every frame checked against the schema
@@ -61,3 +65,34 @@ jobs:
         run: |
           python -m pip install "jsonschema==4.26.0"
           python ../../testing/fake_kedi.py --bridge "node bridge.ts" ../../fixtures/v1/*.json
+
+  reference:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ts/reference
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: npm ci
+      - run: npm ci
+        working-directory: ts/sdk
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      - run: python -m pip install "jsonschema==4.26.0"
+      - name: The bundle passes the fixtures over stdio, every frame checked against the schema
+        run: python ../../testing/fake_kedi.py --bridge "node dist/openai_chat_bridge.mjs --base-url http://127.0.0.1:9/v1"
+      # Kedi ships the bundle and runs it with whatever Node its users have, from 20 on.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: The bundle passes its preflight and the fixtures on Node 20
+        run: |
+          node dist/openai_chat_bridge.mjs --check
+          python ../../testing/fake_kedi.py --bridge "node dist/openai_chat_bridge.mjs --base-url http://127.0.0.1:9/v1"

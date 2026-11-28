@@ -6,20 +6,21 @@ request and tool call, and checks the bridge before it serves: a capability the 
 declares but does not implement is reported with what is wrong and how to fix it, and Kedi
 is refused rather than served wrongly.
 
-Status: experimental, not yet on npm; it follows protocol version 1 as it changes.
+Status: experimental, not yet on npm (the package builds: `npm pack`); it follows protocol
+version 1 as it changes.
 
 ## A Bridge
 
 ```ts
-import { serve } from "@kedi-lang/bridge"; // first: from here on, stdout carries only frames
+import { defineHandshake, serve } from "@kedi-lang/bridge"; // first: from here on, stdout carries only frames
 import { createAgent } from "my-harness";
 
 await serve({
-  handshake: {
+  handshake: defineHandshake({
     backend: { name: "my-harness", version: "1.0.0" },
     kind: "agent-harness",
     capabilities: { tools: true, structuredOutput: true, governed: true, usage: true, testModel: true },
-  },
+  }),
   async run(run) {
     const agent = createAgent({ system: run.params.system });
     const reply = await run.modelRequest({
@@ -33,9 +34,15 @@ await serve({
 });
 ```
 
+`defineHandshake` checks the handshake's rules at compile time: `liveInput` without
+`subagents`, `mediaInput` without `mediaKinds`, `mcp` without `nativeTools`, `codemode` without
+`tools`, … do not compile.
+
 `examples/chat.ts` is a complete bridge for OpenAI-compatible endpoints: Kedi's tools,
 structured output, governed requests with fallbacks, sessions, transcripts with history
 processing, live input and interrupts, usage, and the test model.
+[`../reference`](../reference) is Kedi's reference bridge, which Kedi ships bundled: the same,
+with media, MCP tools, events, settings and Kedi's protocol mode.
 
 ## What the SDK Does
 
@@ -49,6 +56,25 @@ processing, live input and interrupts, usage, and the test model.
 
 Errors the harness throws reach Kedi with its type, message and cause chain, in
 `data.harness`.
+
+`Protocol` holds the schema's own types, generated from
+[`schema/v1/protocol.json`](../../schema/v1/protocol.json) (`npm run types`). The SDK's types,
+narrower where the schema is open, are checked against them at compile time
+(`test/schema-types.ts`), so a field the schema gains fails `tsc` until the SDK has it.
+
+## Runtime Checks
+
+While a bridge serves, the SDK checks the protocol's invariants as they happen and fails the
+run with a precise error, rather than sending Kedi something it would misread:
+
+| Code | Check |
+|---|---|
+| `KB201` | live input arrived, but the run has no `run.onInput` handler |
+| `KB202` | the run asks for history processing; the model request has no `history` |
+| `KB203` | `run.nativeTool` without the `nativeTools` capability |
+| `KB204` | `run/usage` for a model request Kedi never admitted (governed bridges) |
+| `KB205` | a step (`tool/call`, `budget/admit`, `run/usage`, …) after its run ended |
+| `KB210`–`KB212` | the run's answer: one of text, data, content or invalid; data for an output schema; the transcript a transcript run hands back |
 
 ## The Preflight
 
@@ -82,6 +108,7 @@ and one that failed prints the same diagnostics again without rerunning them.
 | Option | |
 |---|---|
 | `node bridge.ts --check` | run the preflight, print the report, exit 0 or 1 |
+| `--diagnostics json` | the report as JSON: on stdout with `--check`, on stderr when serving |
 | `serve(bridge, { preflight: "always" })` or `KEDI_BRIDGE_PREFLIGHT=always` | check on every start |
 | `preflight: "off"` | only the handshake's checks |
 | `KEDI_BRIDGE_CACHE` | where results are cached (default `~/.cache/kedi/bridge-checks`) |
@@ -92,7 +119,9 @@ Node 22.18 or newer runs the TypeScript sources directly.
 
 ```sh
 npm install
-npm run check   # tsc
+npm run check   # tsc, the compile-time checks included
 npm test        # node --test
+node scripts/generate-types.ts --check   # src/protocol.generated.ts matches the schema
+npm run build   # dist/, as npm publishes it
 python ../../testing/fake_kedi.py --bridge "node examples/chat.ts" ../../fixtures/v1/*.json
 ```
