@@ -6,8 +6,13 @@ request and tool call, and checks the bridge before it serves: a capability the 
 declares but does not implement is reported with what is wrong and how to fix it, and Kedi
 is refused rather than served wrongly.
 
-Status: experimental, not yet on npm (the package builds: `npm pack`); it follows protocol
-version 1 as it changes.
+Status: experimental; it follows protocol version 1 as it changes.
+
+```sh
+npm install @kedi-lang/bridge
+```
+
+The package runs on Node 20 or newer.
 
 ## A Bridge
 
