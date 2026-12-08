@@ -13,7 +13,7 @@ from .diagnostics import Diagnostic, docs
 KNOWN_CAPABILITIES = frozenset({
     "structuredOutput", "tools", "nativeStructuredOutput", "nativeToolCalling", "nativeTools",
     "events", "mediaInput", "sessions", "transcript", "governed", "subagents", "liveInput",
-    "interrupt", "usage", "modelFallback", "imageOutput", "audioOutput", "testModel",
+    "interrupt", "usage", "modelFallback", "imageOutput", "audioOutput", "audioDeltas", "testModel",
 })
 KEDI_SETTINGS = frozenset({"context_limit", "media_limit", "request_retries", "tool_reason", "voice"})
 EFFORT_LEVELS = frozenset({"minimal", "low", "medium", "high", "xhigh", "max"})
@@ -44,6 +44,7 @@ def check_handshake(handshake: dict[str, Any]) -> list[Diagnostic]:
     requires("KB001", "subagents", "governed", "Kedi admits each of a child's requests against its limits")
     requires("KB002", "liveInput", "subagents", "run/input reaches a running child")
     requires("KB003", "interrupt", "liveInput", "an interrupt comes with the input that caused it")
+    requires("KB014", "audioDeltas", "audioOutput", "audio.delta streams the speech the model produces")
     mcp = handshake.get("mcp") or {}
     if mcp.get("transports") and not has.get("nativeTools"):
         found.append(Diagnostic(

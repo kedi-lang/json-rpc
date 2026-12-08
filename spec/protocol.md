@@ -65,6 +65,7 @@ needs it. A bridge must advertise only what it implements.
 | `usage` | sends `run/usage` for every model request |
 | `modelFallback` | tries `fallbackModels` in order when a request fails, admitting each attempt |
 | `imageOutput`, `audioOutput` | its model draws images or speaks |
+| `audioDeltas` | streams its model's speech as `run/event` `audio.delta` when a run asks (§5); needs `audioOutput` |
 | `testModel` | sends its model requests as `model/complete` when Kedi asks |
 
 `initialize` also lists `mediaKinds`, the `settings` names and `effort` levels the backend
@@ -104,6 +105,22 @@ Kedi's own adapters. The bridge then:
 Without the field, the backend's code mode stays off. Kedi's CodeMode settings (its search and
 execution limits) are not sent: Kedi refuses them for a bridge, whose sandbox has limits of its
 own.
+
+**Streamed speech** (with `audioDeltas`). A run for `[speech: Stream[Audio]] <<` asks for speech
+with `output` `{media: "audio", voice, stream: true}`. The bridge then:
+- sends a `run/event` `audio.delta` as each piece of speech arrives, in order: `data`, the bytes
+  in base64; `sampleRate`; and `format`, which stays the same for the whole run;
+- answers with `content: []`, since Kedi joins the deltas into the call's value.
+
+`format` is either:
+- `pcm16`: signed 16-bit little-endian mono PCM with no header. The bridge asks its backend for
+  this where it can.
+- `mp3`: a slice of an MP3 stream.
+
+Deltas may be any size, as the network delivers them. Kedi re-frames PCM at sample boundaries.
+
+`run/cancel` closes the backend's stream. Without `stream`, a speaking run answers with its
+audio in `content`, as before.
 
 ## 6. Steps Kedi Decides
 

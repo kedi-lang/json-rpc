@@ -67,6 +67,21 @@ suite("runtime checks", () => {
   });
 });
 
+suite("streamed speech", () => {
+  test("audio deltas go out as base64 only with audioDeltas", () => {
+    const sent: unknown[] = [];
+    const peer = { notify: (method: string, params: unknown) => void sent.push([method, params]) } as unknown as Peer;
+    new Run(peer, runParams, { audioOutput: true, audioDeltas: true }, false).audioDelta(new Uint8Array([1, 2, 3]), 24000, "pcm16");
+    new Run(peer, runParams, { audioOutput: true }, false).audioDelta(new Uint8Array([1]), 24000, "pcm16");
+    assert.deepEqual(sent, [["run/event", { runId: "r", type: "audio.delta", data: "AQID", sampleRate: 24000, format: "pcm16" }]]);
+  });
+
+  test("audioDeltas needs audioOutput", () => {
+    const found = checkHandshake({ backend: { name: "x" }, kind: "agent-framework", capabilities: { audioDeltas: true } });
+    assert.deepEqual(found.map((diagnostic) => diagnostic.code), ["KB014"]);
+  });
+});
+
 suite("preflight", () => {
   test("a bridge that routes its model requests through the SDK passes what it declares", async () => {
     const report = await preflight(minimal({ testModel: true, governed: true, usage: true, tools: true }, { onInput: true }));

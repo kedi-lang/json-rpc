@@ -11,6 +11,10 @@ Version 1 is experimental; these are the changes made while it is developed.
 - `settings`, `effort` and `modelFallback`.
 - Frames end at LF only.
 - `imageOutput`, `audioOutput`; media answers are `content` parts.
+- Streamed speech:
+  - the capability `audioDeltas`, which needs `audioOutput`;
+  - `output.stream` in a run that asks for streamed speech;
+  - the `run/event` `audio.delta`, `{data, sampleRate, format}`, with `format` `pcm16` or `mp3`.
 - Hooks: `hook/invoke`, and the run's hooked events.
 - MCP: `mcp.transports`, `mcpServers`, `artifact/admit`.
 - A failing run carries the harness's error in `data.harness`.

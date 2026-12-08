@@ -24,6 +24,7 @@ export interface Capabilities {
   modelFallback?: boolean;
   imageOutput?: boolean;
   audioOutput?: boolean;
+  audioDeltas?: boolean;
   testModel?: boolean;
 }
 
@@ -48,12 +49,13 @@ type Needs<H, Capability extends keyof Capabilities, Need> = H extends { capabil
 
 /**
  * The handshake rules, as types: a handshake that breaks one does not compile. They are the
- * dependency rules `checkHandshake` reports at start (KB001-KB004, KB007, KB011, KB012).
+ * dependency rules `checkHandshake` reports at start (KB001-KB004, KB007, KB011, KB012, KB014).
  */
 export type ValidHandshake<H extends Handshake> = H &
   Needs<H, "subagents", { capabilities: { governed: true } }> &
   Needs<H, "liveInput", { capabilities: { subagents: true } }> &
   Needs<H, "interrupt", { capabilities: { liveInput: true } }> &
+  Needs<H, "audioDeltas", { capabilities: { audioOutput: true } }> &
   Needs<H, "mediaInput", { mediaKinds: [MediaKind, ...MediaKind[]] }> &
   (H extends { mcp: { transports: [McpTransport, ...McpTransport[]] } } ? { capabilities: { nativeTools: true } } : unknown) &
   (H extends { compaction: object } ? { capabilities: { sessions: true } } : unknown) &
@@ -71,7 +73,7 @@ export function defineHandshake<const H extends Handshake>(handshake: ValidHands
 const KNOWN_CAPABILITIES = new Set<string>([
   "structuredOutput", "tools", "nativeStructuredOutput", "nativeToolCalling", "nativeTools",
   "events", "mediaInput", "sessions", "transcript", "governed", "subagents", "liveInput",
-  "interrupt", "usage", "modelFallback", "imageOutput", "audioOutput", "testModel",
+  "interrupt", "usage", "modelFallback", "imageOutput", "audioOutput", "audioDeltas", "testModel",
 ]);
 const KEDI_SETTINGS = new Set(["context_limit", "media_limit", "request_retries", "tool_reason", "voice"]);
 const EFFORT_LEVELS = new Set(["minimal", "low", "medium", "high", "xhigh", "max"]);
@@ -109,6 +111,7 @@ export function checkHandshake(handshake: Handshake): Diagnostic[] {
   requires("KB001", "subagents", "governed", "Kedi admits each of a child's requests against its limits");
   requires("KB002", "liveInput", "subagents", "run/input reaches a running child");
   requires("KB003", "interrupt", "liveInput", "an interrupt comes with the input that caused it");
+  requires("KB014", "audioDeltas", "audioOutput", "audio.delta streams the speech the model produces");
   if (handshake.mcp?.transports.length && !has.nativeTools) {
     found.push({
       code: "KB007",

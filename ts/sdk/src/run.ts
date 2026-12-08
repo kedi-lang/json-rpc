@@ -300,6 +300,18 @@ export class Run {
     if (this.#capabilities.events) this.#peer.notify("run/event", { runId: this.id, type, ...fields });
   }
 
+  /**
+   * A `run/event` `audio.delta`: a piece of the model's speech, as it arrives, with
+   * `audioDeltas`, for a run whose `output.stream` asks for it. Any size; keep one format.
+   */
+  audioDelta(data: Uint8Array, sampleRate: number, format: "pcm16" | "mp3"): void {
+    this.#checkLive("run/event");
+    if (this.#capabilities.audioDeltas) {
+      const base64 = Buffer.from(data).toString("base64");
+      this.#peer.notify("run/event", { runId: this.id, type: "audio.delta", data: base64, sampleRate, format });
+    }
+  }
+
   // The connection's side.
 
   input(items: { id: string; text: string }[]): Promise<boolean> {

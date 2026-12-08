@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+
 import threading
 from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, Future, wait
@@ -307,6 +309,14 @@ class Run:
         self._check_live("run/event")
         if self._capabilities.get("events"):
             self._peer.notify("run/event", {"runId": self.id, "type": type, **fields})
+
+    def audio_delta(self, data: bytes, sample_rate: int, format: str) -> None:
+        """A ``run/event`` ``audio.delta``: a piece of the model's speech, as it arrives, with
+        ``audioDeltas``, for a run whose ``output.stream`` asks for it. Any size; keep one format."""
+        self._check_live("run/event")
+        if self._capabilities.get("audioDeltas"):
+            encoded = base64.b64encode(data).decode("ascii")
+            self._peer.notify("run/event", {"runId": self.id, "type": "audio.delta", "data": encoded, "sampleRate": sample_rate, "format": format})
 
     # The connection's side.
 

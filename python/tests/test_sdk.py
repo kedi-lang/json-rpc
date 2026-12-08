@@ -176,6 +176,18 @@ class RuntimeCheckTests(unittest.TestCase):
         self.assertEqual(peer.sent, [])
 
 
+class StreamedSpeechTests(unittest.TestCase):
+    def test_audio_deltas_go_out_as_base64_only_with_audio_deltas(self) -> None:
+        peer = RecordingPeer()
+        Run(peer, {"runId": "r"}, {"audioOutput": True, "audioDeltas": True}, False).audio_delta(b"\x01\x02\x03", 24000, "pcm16")
+        Run(peer, {"runId": "r"}, {"audioOutput": True}, False).audio_delta(b"\x01", 24000, "pcm16")
+        self.assertEqual(peer.sent, [("run/event", {"runId": "r", "type": "audio.delta", "data": "AQID", "sampleRate": 24000, "format": "pcm16"})])
+
+    def test_audio_deltas_need_audio_output(self) -> None:
+        found = check_handshake({"backend": {"name": "x"}, "kind": "agent-framework", "capabilities": {"audioDeltas": True}})
+        self.assertEqual([diagnostic.code for diagnostic in found], ["KB014"])
+
+
 class PreflightTests(unittest.TestCase):
     def test_a_bridge_that_routes_its_model_requests_through_the_sdk_passes_what_it_declares(self) -> None:
         report = preflight(Minimal({"testModel": True, "governed": True, "usage": True, "tools": True}, on_input=True))

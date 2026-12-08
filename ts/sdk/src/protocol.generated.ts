@@ -82,6 +82,10 @@ export type Output =
   | {
       media: "audio";
       voice: string | null;
+      /**
+       * With audioDeltas: stream the speech as run/event audio.delta and answer with content: [].
+       */
+      stream?: boolean;
     };
 export type Session = null | {
   id: string;
@@ -229,6 +233,7 @@ export interface Capabilities {
   modelFallback?: boolean;
   imageOutput?: boolean;
   audioOutput?: boolean;
+  audioDeltas?: boolean;
   testModel?: boolean;
   [k: string]: boolean | undefined;
 }
@@ -407,8 +412,17 @@ export interface RunUsageParams {
 }
 export interface RunEventParams {
   runId: RunId;
-  type: "message.delta" | "message.completed" | "tool.boundary";
+  type: "message.delta" | "message.completed" | "tool.boundary" | "audio.delta";
   messageId?: string;
   text?: string;
   phase?: "commentary" | "final";
+  /**
+   * audio.delta: a piece of the speech.
+   */
+  data?: string;
+  sampleRate?: number;
+  /**
+   * pcm16: signed 16-bit little-endian mono PCM, no header; mp3: a slice of an MP3 stream.
+   */
+  format?: "pcm16" | "mp3";
 }
